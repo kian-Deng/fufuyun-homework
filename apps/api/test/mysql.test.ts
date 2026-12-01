@@ -5,6 +5,7 @@ import {buildApp} from '../src/app.js';
 import {migrate,pool,run,rows} from '../src/db.js';
 import {reserveAttempt,settleAttempt,billingSummary} from '../src/billing.js';
 import {recoverInterrupted} from '../src/worker.js';
+import {today} from '../src/domain.js';
 import {priceFor,reserveCost} from '../src/budget.js';
 const enabled=process.env.RUN_MYSQL_TESTS==='1';
 test('MySQL integration: publication, dedicated-device isolation, revisions, pairing and withdrawal',{skip:!enabled},async()=>{
@@ -59,7 +60,7 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
   assert.equal((await request('/api/me','GET',undefined,shared)).statusCode,401);
   assert.equal((await request('/api/me','GET',undefined,child)).statusCode,200);
   assert.equal(assignment.priority,'high');assert.equal(assignment.priority_reason,'明天上交');
-  assert.equal((await request(`/api/assignments?childId=${a}&view=child`,'GET',undefined,child)).json().length,1);
+  assert.equal((await request(`/api/assignments?childId=${a}&view=child-other&date=2026-11-24`,'GET',undefined,child)).json().length,1);
   assert.equal((await request(`/api/assignments/${assignment.id}/complete`,'PUT',{completed:true,revision:1},child)).statusCode,200);
   const [sibling]=(await request(`/api/assignments?childId=${b}`)).json();assert.equal(Number(sibling.completed),0);
   assert.equal((await request(`/api/assignments/${assignment.id}`,'PUT',{...draft.items[0],content:'更新为第13页',revision:1})).statusCode,200);
@@ -76,6 +77,19 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
   const newToken=paired.json().token;assert.equal((await request(`/api/devices/${hash(newToken)}`,'DELETE')).statusCode,200);assert.equal((await request('/api/me','GET',undefined,newToken)).statusCode,401);
   assert.equal((await request(`/api/imports/${iid}/withdraw`,'POST')).statusCode,200);assert.equal((await request(`/api/assignments?childId=${a}`)).json().length,0);
   assert.equal((await request(`/api/attachments/${attachment}`,'GET',undefined,child)).statusCode,403);
+  // Today uses work_date; other dates retain only unfinished records and preserve history.
+  const currentDay=today(),dayBefore=new Date(currentDay+'T00:00:00Z'),dayAfter=new Date(currentDay+'T00:00:00Z');dayBefore.setUTCDate(dayBefore.getUTCDate()-1);dayAfter.setUTCDate(dayAfter.getUTCDate()+1);
+  const previousDay=dayBefore.toISOString().slice(0,10),nextDay=dayAfter.toISOString().slice(0,10),datedIds:string[]=[];
+  for(const [date,completed] of [[currentDay,0],[currentDay,1],[previousDay,0],[previousDay,1],[nextDay,0]] as const){const tid=randomUUID();datedIds.push(tid);await run('INSERT INTO assignments(id,family_id,child_id,import_id,work_date,subject,content,due_date,completed) VALUES(?,?,?,?,?,?,?,?,?)',[tid,family,a,iid,date,'语文','日期测试',nextDay,completed]);}
+  const todayList=(await request('/api/assignments?childId='+a+'&view=child','GET',undefined,child)).json();assert.equal(todayList.length,2);assert.ok(todayList.every((t:any)=>t.work_date===currentDay));
+  const otherList=(await request('/api/assignments?childId='+a+'&view=child-other','GET',undefined,child)).json();assert.equal(otherList.length,2);assert.ok(otherList.every((t:any)=>t.work_date!==currentDay&&!t.completed));
+  assert.equal((await request('/api/assignments?childId='+a+'&view=child-other&date='+currentDay,'GET',undefined,child)).json().length,0);
+  const older=(await request('/api/assignments?childId='+a+'&view=child-other&date='+previousDay,'GET',undefined,child)).json();assert.equal(older.length,1);
+  await request('/api/assignments/'+older[0].id+'/complete','PUT',{completed:true,revision:1},child);
+  assert.equal((await request('/api/assignments?childId='+a+'&view=child-other&date='+previousDay,'GET',undefined,child)).json().length,0);
+  const [history]=await rows('SELECT completed,completed_at FROM assignments WHERE id=?',[older[0].id]);assert.equal(Number(history.completed),1);assert.ok(history.completed_at);
+  assert.equal((await request('/api/assignments?childId='+b+'&view=child-other','GET',undefined,child)).statusCode,403);
+  for(const tid of datedIds)await run('DELETE FROM assignments WHERE id=?',[tid]);
   // Household templates create independent daily snapshots and allocation is idempotent.
   const home=await request('/api/household-tasks','POST',{content:'弹钢琴20分钟'});assert.equal(home.statusCode,200,home.body);const hid=home.json().id;
   assert.equal((await request('/api/household-tasks','GET',undefined,child)).statusCode,403);
@@ -103,6 +117,7 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
   const future={taskIds:[hid],childIds:[a,b],mode:'range',startDate:'2099-01-01',endDate:'2099-01-01'};assert.equal((await request('/api/household-tasks/assign','POST',future)).json().created,2);
   const visible=(await request('/api/assignments?childId='+a+'&view=child','GET',undefined,child)).json();assert.ok(visible.every((t:any)=>t.work_date<'2099-01-01'));
   assert.equal((await request('/api/assignments?childId='+a+'&date=2099-01-01')).json().length,1);
+  assert.equal((await request('/api/assignments?childId='+a+'&view=child-other&date=2099-01-01','GET',undefined,child)).json().length,1);
   assert.equal((await request('/api/household-tasks/'+hid,'DELETE',{revision:2})).statusCode,200);
   assert.equal((await request('/api/household-tasks/assign','POST',allocation)).statusCode,400);
   assert.equal((await rows('SELECT id FROM assignments WHERE household_task_id=?',[hid])).length,8);
