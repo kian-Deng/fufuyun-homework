@@ -43,7 +43,7 @@ export async function migrateHouseholdTasks(db:PoolConnection){
   await run(`CREATE TABLE IF NOT EXISTS household_tasks (id VARCHAR(36) PRIMARY KEY,family_id VARCHAR(36) NOT NULL,content TEXT NOT NULL,priority VARCHAR(10) NOT NULL DEFAULT 'normal',revision INT NOT NULL DEFAULT 1,archived BOOLEAN NOT NULL DEFAULT FALSE,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,INDEX(family_id))`,[],db);
   const [column]=await rows('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['assignments','household_task_id'],db);
   if(!column)await run('ALTER TABLE assignments ADD COLUMN household_task_id VARCHAR(36) NULL',[],db);
-  const [index]=await rows('SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?',['assignments','household_task_day'],db);
+  const [index]=await rows('SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME IN (?,?)',['assignments','household_task_day','active_household_task_day'],db);
   if(!index)await run('CREATE UNIQUE INDEX household_task_day ON assignments(household_task_id,child_id,work_date)',[],db);
   await run('INSERT IGNORE INTO schema_migrations(version) VALUES(4)',[],db);
 }
@@ -53,4 +53,16 @@ export async function migrateHouseholdPublications(db:PoolConnection){
   const [column]=await rows('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['imports','allocation_rule'],db);
   if(!column)await run('ALTER TABLE imports ADD COLUMN allocation_rule JSON NULL',[],db);
   await run('INSERT IGNORE INTO schema_migrations(version) VALUES(5)',[],db);
+}
+
+export async function migratePublicationEdits(db:PoolConnection){
+ const [done]=await rows('SELECT version FROM schema_migrations WHERE version=6',[],db);if(done)return;
+ for(const [name,type] of [['cancelled_at','DATETIME NULL'],['active_household_task_id','VARCHAR(36) GENERATED ALWAYS AS (IF(cancelled_at IS NULL,household_task_id,NULL)) STORED']]){
+  const [column]=await rows('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['assignments',name],db);if(!column)await run(`ALTER TABLE assignments ADD COLUMN ${name} ${type}`,[],db);
+ }
+ const [active]=await rows('SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?',['assignments','active_household_task_day'],db);
+ if(!active)await run('CREATE UNIQUE INDEX active_household_task_day ON assignments(active_household_task_id,child_id,work_date)',[],db);
+ const [old]=await rows('SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?',['assignments','household_task_day'],db);
+ if(old)await run('DROP INDEX household_task_day ON assignments',[],db);
+ await run('INSERT IGNORE INTO schema_migrations(version) VALUES(6)',[],db);
 }
