@@ -77,6 +77,12 @@ export function buildApp(){
    }
    const workDate=day.parse(fields.workDate);const ids=z.array(id).min(1).max(20).parse(JSON.parse(fields.childIds??'[]'));await ownChildren(ids,req.session.family_id);
    source=z.string().max(50000).parse((fields.text??'')+source);if(!source.trim()&&!files.some(f=>f.mime.startsWith('image/')))throw new HttpError(400,'请粘贴消息或上传截图 / 文件');
+   const mode=z.enum(['ai','manual']).parse(fields.mode??'ai');
+   if(mode==='manual'){
+    if(files.some(file=>!file.mime.startsWith('image/')))throw new HttpError(400,'直接录入仅支持文字和图片附件');
+    const result=manualTasks(fields.text??'',workDate);
+    await transaction(async db=>{await run("INSERT INTO imports(id,family_id,child_ids,work_date,source_text,status,result,import_kind) VALUES(?,?,?,?,?,'review',?,'manual')",[importId,req.session.family_id,JSON.stringify(ids),workDate,fields.text,JSON.stringify(result)],db);for(const file of files)await run('INSERT INTO attachments(id,import_id,family_id,name,mime,path) VALUES(?,?,?,?,?,?)',[file.id,importId,req.session.family_id,file.name,file.mime,file.path],db);});committed=true;return {id:importId};
+   }
    await transaction(async db=>{await run('INSERT INTO imports(id,family_id,child_ids,work_date,source_text) VALUES(?,?,?,?,?)',[importId,req.session.family_id,JSON.stringify(ids),workDate,source],db);for(const f of files)await run('INSERT INTO attachments(id,import_id,family_id,name,mime,path) VALUES(?,?,?,?,?,?)',[f.id,importId,req.session.family_id,f.name,f.mime,f.path],db);});committed=true;return {id:importId};
   }finally {if(!committed)await Promise.all(files.map(f=>unlink(f.path).catch(()=>{})));}
  });

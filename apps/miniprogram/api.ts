@@ -3,10 +3,13 @@ export function api(path:string,method:'GET'|'POST'|'PUT'|'DELETE'='GET',data?:a
 export function report(e:any){wx.showModal({title:'操作未完成',content:e.message||'请稍后重试',showCancel:false});}
 export function today(){const d=new Date(Date.now()+8*3600000);return d.toISOString().slice(0,10);}
 function utf8(s:string){const value=unescape(encodeURIComponent(s));return Uint8Array.from(value,c=>c.charCodeAt(0));}
-export function upload(text:string,workDate:string,childIds:string[],files:{path:string;name:string}[]):Promise<any>{
+export function upload(text:string,workDate:string,childIds:string[],files:{path:string;name:string}[],mode:'ai'|'manual'='ai'):Promise<any>{
  const boundary='Fufuyun'+Date.now();const chunks:Uint8Array[]=[];const add=(s:string)=>chunks.push(utf8(s));
- for(const [key,value] of Object.entries({text,workDate,childIds:JSON.stringify(childIds)}))add(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
+ for(const [key,value] of Object.entries({mode,text,workDate,childIds:JSON.stringify(childIds)}))add(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`);
  const fs=wx.getFileSystemManager();for(const file of files){const name=file.name.replace(/["\r\n\\]/g,'_');add(`--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`);chunks.push(new Uint8Array(fs.readFileSync(file.path) as ArrayBuffer));add('\r\n');}add(`--${boundary}--\r\n`);
  const bytes=new Uint8Array(chunks.reduce((n,c)=>n+c.length,0));let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
  return new Promise((resolve,reject)=>wx.request({url:API_BASE_URL+'/imports',method:'POST',data:bytes.buffer,timeout:60000,header:{Authorization:`Bearer ${wx.getStorageSync('token')||''}`,'Content-Type':`multipart/form-data; boundary=${boundary}`},success:r=>r.statusCode===200?resolve(r.data):reject(new Error((r.data as any)?.message||'导入失败')),fail:()=>reject(new Error('上传失败，请检查网络'))}));
 }
+
+export async function imageAttachments(files:any[],previous:any[]=[]){return Promise.all(files.map(async file=>{const known=previous.find(item=>item.id===file.id)?.previewPath;if(known)return {...file,previewPath:known};if(!file.mime?.startsWith('image/'))return file;try{const previewPath=await new Promise<string>((resolve,reject)=>wx.downloadFile({url:API_BASE_URL+'/attachments/'+file.id,header:{Authorization:'Bearer '+(wx.getStorageSync('token')||'')},success:r=>r.statusCode===200?resolve(r.tempFilePath):reject(new Error('附件加载失败')),fail:reject}));return {...file,previewPath};}catch{return file;}}));}
+export function previewAttachment(files:any[],index:number){const file=files[index];if(file?.previewPath)wx.previewImage({current:file.previewPath,urls:files.filter(item=>item.previewPath).map(item=>item.previewPath)});else report(new Error('图片暂未加载，请重新进入详情'));}

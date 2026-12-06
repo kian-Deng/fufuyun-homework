@@ -30,6 +30,20 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
   assert.equal((await request(`/api/imports/${unknownId}`,'PUT',{version:0,result:unknownDraft.result,childIds:[a],workDate:'2026-11-27'})).statusCode,200);
   assert.equal((await request(`/api/imports/${unknownId}/publish`,'POST',{version:1})).statusCode,200);
   await request(`/api/imports/${unknownId}/withdraw`,'POST');
+  // Manual image attachments retain original bytes and never queue AI processing.
+  const imageBytes=Buffer.from([137,80,78,71,13,10,26,10,1,2,3]);
+  const imageImport=async(mode:string,textValue:string)=>{const boundary='test-image-boundary';const chunks:Buffer[]=[];for(const [name,value] of Object.entries({mode,text:textValue,workDate:'2026-11-27',childIds:JSON.stringify([a])}))chunks.push(Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="'+name+'"\r\n\r\n'+value+'\r\n'));chunks.push(Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="files"; filename="original.png"\r\nContent-Type: image/png\r\n\r\n'),imageBytes,Buffer.from('\r\n--'+boundary+'--\r\n'));return app.inject({url:'/api/imports',method:'POST',headers:{Authorization:'Bearer '+parent,'content-type':'multipart/form-data; boundary='+boundary},payload:Buffer.concat(chunks)});};
+  assert.equal((await imageImport('manual','   ')).statusCode,400);
+  for(const mode of ['manual','ai']){
+   const uploaded=await imageImport(mode,'语文：完成图片中的练习');assert.equal(uploaded.statusCode,200,uploaded.body);const imageId=uploaded.json().id;
+   let imageJob=(await request('/api/imports/'+imageId)).json();assert.equal(imageJob.attachments.length,1);const original=imageJob.attachments[0];assert.equal(original.mime,'image/png');
+   if(mode==='manual'){assert.equal(imageJob.status,'review');assert.equal(imageJob.import_kind,'manual');assert.equal(imageJob.result.items[0].content,'语文：完成图片中的练习');assert.equal(imageJob.billing.attempts.length,0);}
+   else {assert.equal(imageJob.status,'queued');await run("UPDATE imports SET status='review',result=? WHERE id=?",[JSON.stringify({items:[{subject:'语文',content:'完成练习第1题',priority:'normal'}]}),imageId]);}
+   assert.equal((await request('/api/imports/'+imageId+'/publish','POST',{version:0})).statusCode,200);
+   const [imageTask]=await rows('SELECT id FROM assignments WHERE import_id=?',[imageId]);assert.equal((await request('/api/assignments/'+imageTask.id+'/attachments','GET',undefined,child)).json()[0].id,original.id);
+   assert.deepEqual((await request('/api/attachments/'+original.id,'GET',undefined,child)).rawPayload,imageBytes);
+   await request('/api/imports/'+imageId+'/withdraw','POST');
+  }
   // A family link is reusable on any device, without a session or pair-code exchange.
   const share=await request('/api/family-link','POST',{});assert.equal(share.statusCode,200,share.body);let shared=share.json().token;
   const [stored]=await rows('SELECT token_hash FROM family_links WHERE family_id=?',[family]);assert.equal(stored.token_hash,hash(shared));assert.notEqual(stored.token_hash,shared);
