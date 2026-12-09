@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref,computed,watch,onMounted,onUnmounted,nextTick} from 'vue';
 import {api,dateToday} from './api';
-const props=defineProps<{children:{id:string;name:string}[]}>();
+const props=defineProps<{children:{id:string;name:string}[];initialTaskId?:string}>();
 const publicationEdit=ref<any>(null);
 const candidates=computed(()=>[...new Map([...tasks.value,...(publicationEdit.value?.tasks??[])].map((task:any)=>[task.id,task])).values()]);
 async function editPublication(item:any){await act(async()=>{await loadTasks();const detail=await api('/household-tasks/publications/'+item.publicationId);publicationEdit.value=detail;taskIds.value=detail.tasks.map((task:any)=>task.id);childIds.value=detail.childIds;startDate.value=detail.startDate;endDate.value=detail.endDate;mode.value=detail.mode;weeks.value=detail.weeks;weekdays.value=detail.weekdays;sheet.value='assign';});}
@@ -26,7 +26,7 @@ function closeSheet(){if(!busy.value)sheet.value=null;}
 async function save(){await act(async()=>{const body={content:content.value,priority:priority.value,...(editing.value?{revision:editing.value.revision}:{})};await api('/household-tasks'+(editing.value?'/'+editing.value.id:''),{method:editing.value?'PUT':'POST',body:JSON.stringify(body)});sheet.value=null;await loadTasks();notice.value='任务清单已保存';});}
 async function remove(){await act(async()=>{const task=removing.value;await api('/household-tasks/'+task.id,{method:'DELETE',body:JSON.stringify({revision:task.revision})});sheet.value=null;await loadTasks();notice.value='已移除，发布记录和完成情况保留';});}
 async function assign(){await act(async()=>{const schedule=mode.value==='range'?{mode:'range',startDate:startDate.value,endDate:endDate.value}:{mode:'weekly',startDate:startDate.value,weeks:Number(weeks.value),weekdays:weekdays.value};const result=await api('/household-tasks/assign',{method:'POST',body:JSON.stringify({taskIds:taskIds.value,childIds:childIds.value,...schedule,...(publicationEdit.value?{replacePublicationId:publicationEdit.value.id,expectedVersion:publicationEdit.value.version,taskOverrides:candidates.value.filter((task:any)=>taskIds.value.includes(task.id)).map((task:any)=>({id:task.id,content:task.content,priority:task.priority}))}:{})})});sheet.value=null;publicationEdit.value=null;tab.value=result.endDate<dateToday()?'history':'published';await loadPublications();notice.value='已发布 '+result.created+' 项，跳过已有 '+result.skipped+' 项';});}
-onMounted(()=>{window.visualViewport?.addEventListener('resize',viewportChanged);window.visualViewport?.addEventListener('scroll',viewportChanged);void act(()=>loadPublications());});onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',viewportChanged);window.visualViewport?.removeEventListener('scroll',viewportChanged);if(sheet.value)document.body.style.overflow=oldOverflow;clearTimeout(noticeTimer);});
+onMounted(()=>{window.visualViewport?.addEventListener('resize',viewportChanged);window.visualViewport?.addEventListener('scroll',viewportChanged);void act(async()=>{if(props.initialTaskId){tab.value='library';await loadTasks();taskIds.value=tasks.value.some(t=>t.id===props.initialTaskId)?[props.initialTaskId]:[];}else await loadPublications();});});onUnmounted(()=>{window.visualViewport?.removeEventListener('resize',viewportChanged);window.visualViewport?.removeEventListener('scroll',viewportChanged);if(sheet.value)document.body.style.overflow=oldOverflow;clearTimeout(noticeTimer);});
 </script>
 
 <template>

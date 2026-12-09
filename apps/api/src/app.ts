@@ -107,6 +107,18 @@ export function buildApp(){
   }
   return rows(`SELECT * FROM assignments WHERE cancelled_at IS NULL AND family_id=? AND child_id=?${q.pending==='true'?' AND completed=FALSE':q.date?' AND work_date=?':''} ORDER BY work_date,subject,created_at LIMIT 1000`,[req.session.family_id,q.childId,...(q.pending!=='true'&&q.date?[q.date]:[])]);
  });
+ app.post('/api/assignments/:id/republish',async req=>{
+  parent(req);const aid=childId((req.params as any).id);const {revision}=z.object({revision:z.number().int().positive()}).parse(req.body);
+  return transaction(async db=>{
+   const [a]=await rows('SELECT * FROM assignments WHERE id=? AND family_id=? AND cancelled_at IS NULL FOR UPDATE',[aid,req.session.family_id],db);
+   if(!a||a.revision!==revision)throw new HttpError(409,'作业已变化，请刷新后重新发布');
+   const iid=randomUUID(),workDate=today();const result={items:[{subject:a.subject,content:a.content,priority:a.priority,priorityReason:a.priority_reason??'',dueDate:null,materials:a.materials,warning:''}],notices:[]};
+   await run("INSERT INTO imports(id,family_id,child_ids,work_date,source_text,status,result,import_kind) VALUES(?,?,?,?,?,'review',?,'manual')",[iid,req.session.family_id,JSON.stringify([a.child_id]),workDate,a.content,JSON.stringify(result)],db);
+   const files=await rows('SELECT name,mime,path FROM attachments WHERE import_id=? AND family_id=?',[a.import_id,req.session.family_id],db);
+   for(const file of files)await run('INSERT INTO attachments(id,import_id,family_id,name,mime,path) VALUES(?,?,?,?,?,?)',[randomUUID(),iid,req.session.family_id,file.name,file.mime,file.path],db);
+   return {id:iid};
+  });
+ });
  app.put('/api/assignments/:id/complete',async req=>{const aid=childId((req.params as any).id);const v=z.object({completed:z.boolean(),revision:z.number().int().positive()}).parse(req.body);const r=await run(`UPDATE assignments SET completed=?,completed_at=CASE WHEN ? THEN COALESCE(completed_at,UTC_TIMESTAMP()) ELSE NULL END,updated=FALSE WHERE cancelled_at IS NULL AND id=? AND family_id=? AND revision=?${req.session.child_id?' AND child_id=?':''}`,[v.completed,v.completed,aid,req.session.family_id,v.revision,...(req.session.child_id?[req.session.child_id]:[])]);if(!r.affectedRows)throw new HttpError(409,'作业已变化，请刷新');return {ok:true};});
  app.put('/api/assignments/:id',async req=>{parent(req);const v=item.extend({revision:z.number().int().positive()}).parse(req.body);const r=await run('UPDATE assignments SET subject=?,content=?,due_date=?,materials=?,priority=?,priority_reason=?,completed=FALSE,completed_at=NULL,updated=TRUE,revision=revision+1 WHERE cancelled_at IS NULL AND id=? AND family_id=? AND revision=?',[v.subject,v.content,v.dueDate,v.materials,v.priority,v.priorityReason,childId((req.params as any).id),req.session.family_id,v.revision]);if(!r.affectedRows)throw new HttpError(409,'作业已变化，请刷新');return {ok:true};});
  app.delete('/api/assignments/:id',async req=>{parent(req);const {revision}=z.object({revision:z.number().int().positive()}).parse(req.body);const r=await run('DELETE FROM assignments WHERE id=? AND family_id=? AND revision=?',[childId((req.params as any).id),req.session.family_id,revision]);if(!r.affectedRows)throw new HttpError(409,'作业已变化或已删除，请刷新');return {ok:true};});

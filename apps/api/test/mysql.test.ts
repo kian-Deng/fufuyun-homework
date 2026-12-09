@@ -42,7 +42,15 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
    assert.equal((await request('/api/imports/'+imageId+'/publish','POST',{version:0})).statusCode,200);
    const [imageTask]=await rows('SELECT id FROM assignments WHERE import_id=?',[imageId]);assert.equal((await request('/api/assignments/'+imageTask.id+'/attachments','GET',undefined,child)).json()[0].id,original.id);
    assert.deepEqual((await request('/api/attachments/'+original.id,'GET',undefined,child)).rawPayload,imageBytes);
+   const sourceBefore=(await rows('SELECT * FROM assignments WHERE id=?',[imageTask.id]))[0];
+   assert.equal((await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:sourceBefore.revision},child)).statusCode,403);
+   assert.equal((await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:999})).statusCode,409);
+   const copied=await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:sourceBefore.revision});assert.equal(copied.statusCode,200,copied.body);
+   const copy=(await request('/api/imports/'+copied.json().id)).json();assert.equal(copy.work_date,today());assert.equal(copy.result.items.length,1);assert.equal(copy.result.items[0].content,sourceBefore.content);assert.equal(copy.result.items[0].dueDate,null);assert.equal(copy.attachments.length,1);assert.notEqual(copy.attachments[0].id,original.id);assert.equal(copy.billing.attempts.length,0);
+   assert.equal((await request('/api/imports/'+copy.id+'/publish','POST',{version:0})).statusCode,200);
    await request('/api/imports/'+imageId+'/withdraw','POST');
+   const [copyTask]=await rows('SELECT id FROM assignments WHERE import_id=?',[copy.id]);assert.ok(copyTask);assert.deepEqual((await request('/api/attachments/'+copy.attachments[0].id,'GET',undefined,child)).rawPayload,imageBytes);
+   await request('/api/imports/'+copy.id+'/withdraw','POST');
   }
   // A family link is reusable on any device, without a session or pair-code exchange.
   const share=await request('/api/family-link','POST',{});assert.equal(share.statusCode,200,share.body);let shared=share.json().token;
