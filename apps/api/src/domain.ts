@@ -17,7 +17,7 @@ export function parseGeneratedResult(s:string):Draft {
   });
   return result;
 }
-export function today() {return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+export function today() {const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(p=>p.type===type)!.value).join('-');}
 export function extractText(name:string, bytes:Buffer):string {
   const text=bytes.toString('utf8').replace(/^\uFEFF/,'');
   if (/\.txt$/i.test(name)) return z.string().max(50000).parse(text);

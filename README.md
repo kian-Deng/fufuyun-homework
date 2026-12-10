@@ -4,7 +4,7 @@
 
 GitHub 仓库和部署项目统一命名为 `fufuyun-homework`，服务器建议目录为 `/opt/fufuyun-homework`。数据库名及账号继续使用 `homework_assistant`，现有 MySQL 容器和外部网络名称不随项目改名。若曾以旧 Compose 项目名部署，切换名称前需迁移或复用原附件卷，避免新项目创建空卷；不要删除原数据卷。
 
-家长微信小程序 + 手机/iPad 自适应网页 + Fastify 服务端。复用已有 MySQL 8.3，单家庭私用，父母共用一个家长密码，多个孩子独立完成状态。真实微信账号与 Kimi 识别效果仍需使用各自环境和消息样例验证。
+家长微信小程序 + 手机/iPad 自适应网页 + Fastify 服务端。复用已有 MySQL 8.3，试用账号由管理员分配，每个账号独立家庭，父母可共用本家庭账号，多个孩子独立完成状态。真实微信账号与 Kimi 识别效果仍需使用各自环境和消息样例验证。
 
 ## 简单任务清单与每批费用控制
 
@@ -46,7 +46,7 @@ API：家长专用 GET/POST /api/household-tasks，PUT/DELETE /api/household-tas
 
 
 - 孩子打开即看到“优先处理”，学科作为标签；未来上交/检查任务也优先，按临近日期排序，无日期排最后。其他任务在下方，完成后移入可展开、可撤销的完成区。其他日期未完成任务保留在独立页面，支持按日期查看。
-- 手机和 iPad 共用一套数据；孩子端保留大字任务、44px 以上勾选区域、孩子切换、次要详情/附件和打印入口，不显示费用或 AI 分类依据。家长网页导入/审核弹窗也支持窄屏。
+- 手机和 iPad 共用一套数据；孩子端保留大字任务、44px 以上勾选区域、孩子切换、次要详情/附件入口（试用版隐藏打印按钮），不显示费用或 AI 分类依据。家长网页导入/审核弹窗也支持窄屏。
 - Kimi 按独立交付、独立勾选的作业拆分，不按动词机械拆分。同一范围的复习、默写和检查准备合为一项；明确独立成果仍拆分。同页连续题目保留一项。需提交、检查、听写/默写或其准备任务标记 `high`，其他为 `normal`（不代表可选）。仅对本次生成结果的完全重复项去重，不自动改写历史作业，不增加二次 AI 请求。家长仍可核对、拆分和合并。
 - 孩子顶部姓名选择与任务标题合并，学科筛选显示未完成数量，筛选也适用于已完成列表。切换孩子重置筛选并收起已完成；默认只显示当天所属作业；其他日期待办在独立页面查看，优先任务仍按截止日期由近及远展示。
 - 一批导入分配多个孩子只分析一次，发布、编辑、查看、勾选均不调用 AI。优先级字段为 `priority`，家长分类依据为 `priorityReason`；数据库分别保存 `priority`、`priority_reason`。孩子列表使用 `/api/assignments?childId=...&view=child&offset=...`，每页500项，网页连续读取，避免原1000项上限静默截掉未完成任务。
@@ -224,7 +224,7 @@ bash scripts/backup.sh
 
 ## 架构与接口
 
-单仓库：`apps/api`、`apps/web`、`apps/miniprogram`。所有服务端请求使用 Zod 校验；SQL 使用参数化查询。登录返回随机令牌，数据库只保存 SHA-256 摘要。家长密码从服务端环境读取，不写入数据表。配对码一次性消费。令牌通过 Authorization 请求头传递，不放 URL。
+单仓库：`apps/api`、`apps/web`、`apps/miniprogram`。所有服务端请求使用 Zod 校验；SQL 使用参数化查询。登录返回随机令牌，数据库只保存 SHA-256 摘要。家长密码使用带随机盐的 scrypt 哈希存入独立账号表；PARENT_PASSWORD 仅用于首次建立 owner 账号，重置后不会被环境变量覆盖。配对码一次性消费。令牌通过 Authorization 请求头传递，不放 URL。
 
 主要接口（均带 `/api` 前缀）：
 
@@ -262,7 +262,7 @@ bash scripts/backup.sh
 4. 同一批重复发布返回冲突，不重复建作业；修改已完成作业后重新确认；撤回后不可见。
 5. 密钥缺失、无效、额度不足、AI 超时 / 错误 JSON 均显示失败，可重试和手动编辑。
 6. 重启 API 后，未开始的排队任务继续；中断生成不自动重试且保留预留费用；数据与附件保持；备份恢复到独立测试库正确。
-7. iPad Safari 横竖屏、原图放大、打印预览和实际打印机实测；微信真机执行上传和发布。
+7. iPad Safari 横竖屏、原图放大和试用说明布局实测；微信真机执行上传和发布。
 
 MySQL 联调、Docker 镜像构建、真实 Kimi 调用和微信 / iPad 真机验证，需相应环境和凭据；本地没有这些条件时不得视为已验证。
 
@@ -309,3 +309,21 @@ API：GET /api/household-tasks/publications?scope=active|history|all；GET /api/
 全屏图片翻页增加跟手拖动和约240ms的方向滑动过渡，首尾拖动有阻尼回弹。新图加载和解码完成前保留当前图，避免切换黑屏；加载失败可重试。系统开启减少动态效果时关闭自动过渡。
 
 家长按日期查看作业时，可将单项重新发布为当天的新审核草稿，保留文字、学科、材料、优先级和附件；截止日期需重新确认，原作业及完成记录保留，不调用 Kimi。审核时可将某项转入家庭任务清单并跳转周期发布，转入项从作业草稿移出，其余草稿保存于导入记录。家庭任务只带文字和优先级，附件仍在原作业中。新增作业的所属日期默认当天（上海时区）。
+
+## 试用账号分配
+
+升级使用 `bash scripts/manage.sh update`，脚本会先备份数据库和附件再更新。首次升级保留 `.env` 中原来的 `PARENT_PASSWORD`，自动建立 `owner` 账号，对应原家庭及全部数据；原登录会话保留，重新登录填写 owner 和原密码。以后修改环境密码不会重置账号密码。
+
+在 `/opt/fufuyun-homework` 执行（Docker 需要时加 sudo）：
+
+```bash
+docker compose exec api node apps/api/dist/account-cli.js create trial01
+docker compose exec api node apps/api/dist/account-cli.js list
+docker compose exec api node apps/api/dist/account-cli.js reset trial01
+docker compose exec api node apps/api/dist/account-cli.js disable trial01
+docker compose exec api node apps/api/dist/account-cli.js enable trial01
+```
+
+账号为3–40位小写英文字母、数字、下划线或短横线，以字母或数字开头；创建和重置会隐藏输入并要求确认密码（12–256位），不要把密码写进命令参数。账号重复时不覆盖。重置只清退家长登录，孩子链接保留；停用立即禁止该家庭所有入口访问，恢复可继续使用原链接和数据。不提供自助注册或找回密码。请勿使用 `exec -T`，隐藏输入需要交互终端。
+
+试用说明的唯一内容源为 [试用说明](apps/web/src/trial-guide.txt)，网页“更多 → 试用说明”直接使用同一份文字，可复制转发。试用以手机网页和 iPad 网页为主，小程序尚待真机验证。发布前在测试库验证两个家庭的登录、附件、任务和链接隔离后再分配账号，不调用真实 Kimi 做自动测试。

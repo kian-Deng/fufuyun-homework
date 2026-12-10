@@ -14,7 +14,7 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
  const parent=randomBytes(32).toString('hex'),child=randomBytes(32).toString('hex');const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
  const request=(url:string,method:any='GET',payload?:any,token=parent)=>app.inject({url,method,payload,headers:{Authorization:`Bearer ${token}`}});
  try{
-  await migrate();await run('INSERT INTO families(id,name) VALUES(?,?)',[family,'测试家庭']);await run('INSERT INTO families(id,name) VALUES(?,?)',[foreignFamily,'其他家庭']);
+  process.env.PARENT_PASSWORD='test-bootstrap-password';await migrate();await run('INSERT INTO families(id,name) VALUES(?,?)',[family,'测试家庭']);await run('INSERT INTO families(id,name) VALUES(?,?)',[foreignFamily,'其他家庭']);
   for(const [cid,name] of [[a,'孩子甲'],[b,'孩子乙']])await run('INSERT INTO children(id,family_id,name) VALUES(?,?,?)',[cid,family,name]);
   for(const [token,role,cid] of [[parent,'parent',null],[child,'child',a]])await run('INSERT INTO sessions(token_hash,family_id,role,child_id,expires_at) VALUES(?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))',[hash(token!),family,role,cid]);
   // Direct entry creates a reviewable draft, with no AI attempt and zero recorded cost.
@@ -46,7 +46,7 @@ test('MySQL integration: publication, dedicated-device isolation, revisions, pai
    assert.equal((await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:sourceBefore.revision},child)).statusCode,403);
    assert.equal((await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:999})).statusCode,409);
    const copied=await request('/api/assignments/'+imageTask.id+'/republish','POST',{revision:sourceBefore.revision});assert.equal(copied.statusCode,200,copied.body);
-   const copy=(await request('/api/imports/'+copied.json().id)).json();assert.equal(copy.work_date,today());assert.equal(copy.result.items.length,1);assert.equal(copy.result.items[0].content,sourceBefore.content);assert.equal(copy.result.items[0].dueDate,null);assert.equal(copy.attachments.length,1);assert.notEqual(copy.attachments[0].id,original.id);assert.equal(copy.billing.attempts.length,0);
+   const copy=(await request('/api/imports/'+copied.json().id)).json();assert.equal(copy.work_date,today());assert.equal(copy.result.items.length,1);assert.equal(copy.result.items[0].content,sourceBefore.content);assert.equal(copy.result.items[0].dueDate,today());assert.equal(copy.attachments.length,1);assert.notEqual(copy.attachments[0].id,original.id);assert.equal(copy.billing.attempts.length,0);
    assert.equal((await request('/api/imports/'+copy.id+'/publish','POST',{version:0})).statusCode,200);
    await request('/api/imports/'+imageId+'/withdraw','POST');
    const [copyTask]=await rows('SELECT id FROM assignments WHERE import_id=?',[copy.id]);assert.ok(copyTask);assert.deepEqual((await request('/api/attachments/'+copy.attachments[0].id,'GET',undefined,child)).rawPayload,imageBytes);

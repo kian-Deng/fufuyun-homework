@@ -1,3 +1,4 @@
+import {passwordHash} from './accounts.js';
 import mysql, { type PoolConnection, type RowDataPacket, type ResultSetHeader } from 'mysql2/promise';
 import {migrateTasksAndBilling,migrateFamilyLinksAndManual,migrateHouseholdTasks,migrateHouseholdPublications,migratePublicationEdits} from './migrations.js';
 export const pool=mysql.createPool({host:process.env.DB_HOST??'127.0.0.1',port:Number(process.env.DB_PORT??3306),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME??'homework_assistant',connectionLimit:4,charset:'utf8mb4',timezone:'Z',dateStrings:true});
@@ -27,5 +28,9 @@ export async function migrate() {
   await migrateHouseholdPublications(db);
   await migratePublicationEdits(db);
   await run("INSERT IGNORE INTO families(id,name) VALUES('family','我的家庭')",[],db);
+  await run('CREATE TABLE IF NOT EXISTS parent_accounts (username VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,family_id VARCHAR(36) NOT NULL UNIQUE,password_hash VARCHAR(200) NOT NULL,enabled BOOLEAN NOT NULL DEFAULT TRUE,created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)',[],db);
+  const existing=await rows("SELECT username FROM parent_accounts WHERE family_id='family'",[],db);
+  if(!existing.length){if(!process.env.PARENT_PASSWORD||process.env.PARENT_PASSWORD.length<12)throw new Error('首次升级需配置至少12位 PARENT_PASSWORD，用于建立 owner 账号');await run("INSERT INTO parent_accounts(username,family_id,password_hash) VALUES('owner','family',?)",[await passwordHash(process.env.PARENT_PASSWORD)],db);}
+  await run('INSERT IGNORE INTO schema_migrations(version) VALUES(7)',[],db);
  } finally {await db.query('SELECT RELEASE_LOCK(?)',[`${process.env.DB_NAME??'homework_assistant'}:migrate`]);db.release();}
 }
