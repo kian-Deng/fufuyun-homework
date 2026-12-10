@@ -94,7 +94,7 @@ onUnmounted(()=>{for(const preview of imagePreviews.value)URL.revokeObjectURL(pr
 <template>
  <div v-if="!me&&sharedEntry" class="shared-entry"><section class="panel"><h1>孩子任务</h1><p role="alert">{{busy?'正在加载任务…':error||'请从家长发送的完整家庭共享链接进入，无需设备配对。'}}</p><a href="/">返回登录入口</a></section></div>
  <div v-else-if="!me" class="login-shell">
-  <section class="login-card"><div class="brand-icon">福</div><p class="eyebrow">HOMEWORK, MADE SIMPLE</p><h1>fufuyun-homework</h1><p class="muted">把零散的消息，变成清晰的一天。</p>
+  <section class="login-card"><div class="brand-icon">✓</div><p class="eyebrow">HOMEWORK, MADE SIMPLE</p><h1>消灭作业</h1><p class="muted">群里的作业，孩子自己看。</p>
    <div class="tabs"><button :class="{active:loginMode==='child'}" @click="loginMode='child'">孩子设备配对</button><button :class="{active:loginMode==='parent'}" @click="loginMode='parent'">家长登录</button></div>
    <form @submit.prevent="login"><label v-if="loginMode==='parent'">家长账号<input v-model="username" autocomplete="username" autocapitalize="none" required placeholder="请输入分配的账号"></label><label v-if="loginMode==='parent'">家长密码<input v-model="password" type="password" autocomplete="current-password" required></label><label v-else>12 位配对码<input v-model="code" placeholder="由家长在家庭设置中生成" maxlength="12" autocomplete="off" required></label><button class="primary wide" :disabled="busy">{{busy?'正在连接…':'进入作业助手'}}</button></form>
    <p class="muted small">账号由管理员分配，暂不开放注册。孩子可通过家庭共享链接查看任务。</p><p v-if="error" role="alert" class="error">{{error}}</p>

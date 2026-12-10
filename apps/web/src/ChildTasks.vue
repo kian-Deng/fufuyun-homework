@@ -15,10 +15,14 @@ const sections=computed(()=>[
 ]);
 const finished=computed(()=>sorted.value.filter(t=>t.completed));
 const pending=computed(()=>props.tasks.filter(t=>!t.completed).length);
+const heading=computed(()=>props.showWorkDate
+ ?(pending.value?'还有 '+pending.value+' 项未完成':'暂无其他日期未完成任务')
+ :pending.value?'今日任务，逐个击破！还有 '+pending.value+' 项。'
+ :props.tasks.length?'今日作业已消灭，通关！':'今天暂无任务，轻松一下。');
 </script>
 
 <template>
- <div class="child-task-heading"><span>{{pending?'还有 '+pending+' 项未完成':'未完成任务已清空'}}</span></div>
+ <div class="child-task-heading" role="status"><span style="white-space:normal;overflow-wrap:anywhere">{{heading}}</span></div>
  <div v-if="subjects.length>1" class="subject-filters no-print" role="group" aria-label="筛选学科"><button :aria-pressed="subject===''" :class="{active:subject===''}" @click="subject=''">全部 {{pending}}</button><button v-for="s in subjects" :key="s.subject" :aria-pressed="subject===s.subject" :class="{active:subject===s.subject}" @click="subject=s.subject">{{s.subject}} {{s.pending}}</button></div>
  <section v-for="section in sections" :key="section.key" class="child-task-section" :class="{'priority-section':section.key==='high'}">
   <h2>{{section.title}} <small>{{section.items.length}} 项</small></h2>
